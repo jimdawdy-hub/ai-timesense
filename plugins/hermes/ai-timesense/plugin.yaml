@@ -1,0 +1,6 @@
+name: ai-timesense
+version: 0.1.0
+description: Adaptive, low-token background clock giving Hermes chronology, elapsed duration between turns, day/period rollovers, and work cadence.
+author: Jim Dawdy
+provides_hooks:
+  - pre_llm_call

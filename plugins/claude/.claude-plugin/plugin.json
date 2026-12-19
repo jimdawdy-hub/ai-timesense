@@ -1,0 +1,14 @@
+{
+  "name": "ai-timesense",
+  "version": "0.1.0",
+  "description": "Adaptive, low-token background clock for Claude Code. Tracks chronology, elapsed duration between turns, day/period rollovers, and work cadence.",
+  "license": "MIT",
+  "keywords": [
+    "time",
+    "clock",
+    "chronology",
+    "awareness",
+    "hooks",
+    "context"
+  ]
+}

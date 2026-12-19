@@ -1,0 +1,7 @@
+{
+  "name": "ai-timesense",
+  "version": "0.1.0",
+  "description": "Adaptive, low-token background clock for Codex CLI. Tracks chronology, elapsed duration between turns, day/period rollovers, and work cadence.",
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json"
+}

@@ -1,0 +1,20 @@
+{
+  "name": "ai-timesense",
+  "interface": {
+    "displayName": "ai-timesense"
+  },
+  "plugins": [
+    {
+      "name": "ai-timesense",
+      "source": {
+        "source": "local",
+        "path": "./plugins/codex"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

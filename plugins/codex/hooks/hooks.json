@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/scripts/timesense.py\" hook --agent codex --event session_start",
+            "commandWindows": "py -3 \"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/scripts/timesense.py\" hook --agent codex --event session_start",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/scripts/timesense.py\" hook --agent codex --event turn",
+            "commandWindows": "py -3 \"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/scripts/timesense.py\" hook --agent codex --event turn",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
