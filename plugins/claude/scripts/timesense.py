@@ -172,6 +172,27 @@ def _empty_state() -> dict[str, Any]:
     }
 
 
+class _LockedState:
+    """Write access to state.json. Only _state_lock creates one, so every
+    read-modify-write cycle happens inside the lock:
+
+        with _state_lock(path) as st:
+            state = st.load()
+            ...
+            st.save(state)
+    """
+
+    def __init__(self, path: Path, locked: bool) -> None:
+        self.path = path
+        self.locked = locked
+
+    def load(self) -> dict[str, Any]:
+        return load_state(self.path)
+
+    def save(self, state: dict[str, Any]) -> None:
+        _write_state(self.path, state)
+
+
 @contextlib.contextmanager
 def _state_lock(path: Path, timeout: float = 1.0):
     """Advisory file lock around state.json read-modify-write cycles (fails open on timeout)."""
@@ -195,9 +216,10 @@ def _state_lock(path: Path, timeout: float = 1.0):
                 if time.monotonic() >= deadline:
                     break
                 time.sleep(0.01)
-        yield locked
     except OSError:
-        yield False
+        pass  # Fail open: no lock file, run unlocked.
+    try:
+        yield _LockedState(path, locked)
     finally:
         if fh is not None:
             if locked:
@@ -239,7 +261,8 @@ def load_state(path: Path) -> dict[str, Any]:
         return _empty_state()
 
 
-def save_state(path: Path, state: dict[str, Any]) -> None:
+def _write_state(path: Path, state: dict[str, Any]) -> None:
+    """Atomic write. Call only through _LockedState.save."""
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=".timesense-", suffix=".tmp", dir=str(path.parent))
@@ -369,8 +392,8 @@ def evaluate(
     current = _now_local(now)
     path = state_path(state_dir)
 
-    with _state_lock(path):
-        state = load_state(path)
+    with _state_lock(path) as st:
+        state = st.load()
         key = _session_key(session_id, agent, cwd)
         sessions = state["sessions"]
         glob = state["global"]
@@ -418,7 +441,7 @@ def evaluate(
 
             _prune_state(state, current)
             if persist:
-                save_state(path, state)
+                st.save(state)
             return f"[timesense: {' · '.join(parts)}]"
 
         # Existing session.
@@ -456,7 +479,7 @@ def evaluate(
                 glob["last_session_id"] = key
             _prune_state(state, current)
             if persist:
-                save_state(path, state)
+                st.save(state)
             return msg
 
         # Normal turn event.
@@ -497,7 +520,7 @@ def evaluate(
             if current.date() == anchor_local.date() and period == time_period(anchor_local.hour):
                 _prune_state(state, current)
                 if persist:
-                    save_state(path, state)
+                    st.save(state)
                 return None
 
         if prev_local is not None:
@@ -576,7 +599,7 @@ def evaluate(
 
         _prune_state(state, current)
         if persist:
-            save_state(path, state)
+            st.save(state)
         return msg
 
 
@@ -635,12 +658,12 @@ def reset_state(
     state_dir: Path | None = None,
 ) -> str:
     path = state_path(state_dir)
-    with _state_lock(path):
+    with _state_lock(path) as st:
         if reset_all or not session_id:
             if path.exists():
                 path.unlink()
             return f"Removed {path}"
-        state = load_state(path)
+        state = st.load()
         removed = [
             k for k in list(state["sessions"].keys())
             if _matches_session(k, session_id, agent)
@@ -649,7 +672,7 @@ def reset_state(
             state["sessions"].pop(k, None)
         if state["global"].get("last_session_id") in removed:
             state["global"]["last_session_id"] = None
-        save_state(path, state)
+        st.save(state)
         return f"Removed {len(removed)} session(s)."
 
 

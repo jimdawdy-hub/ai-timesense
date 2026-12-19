@@ -265,6 +265,17 @@ class TestTimesenseCore(unittest.TestCase):
         info = timesense.status_summary(state_dir=self.state_dir)
         self.assertEqual(info["tracked_sessions"], 24)
 
+    def test_state_is_written_only_under_the_lock(self) -> None:
+        # CR-04 regression: a write outside _state_lock loses concurrent sessions.
+        src = (ROOT / "core" / "timesense.py").read_text(encoding="utf-8")
+        calls = [ln.strip() for ln in src.splitlines() if "_write_state(" in ln and not ln.lstrip().startswith("def ")]
+        self.assertEqual(
+            calls,
+            ["_write_state(self.path, state)"],
+            msg="core/timesense.py: write state only with `with _state_lock(path) as st: ... st.save(state)`; "
+            "_write_state is called from _LockedState.save alone",
+        )
+
     def test_plugin_data_does_not_override_writable_default_state_dir(self) -> None:
         # CR-07 regression
         old_explicit = os.environ.pop("AI_TIMESENSE_STATE_DIR", None)
