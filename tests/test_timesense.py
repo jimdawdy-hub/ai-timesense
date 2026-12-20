@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit, concurrency, installer, manifest, and adapter tests for ai-timesense."""
+"""Core, adapter, installer and manifest tests for ai-timesense."""
 
 from __future__ import annotations
 
@@ -39,242 +39,98 @@ class TestTimesenseCore(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def test_session_start_and_rapid_turn_suppression(self) -> None:
-        msg1 = timesense.evaluate(
-            event="session_start",
-            agent="claude",
-            session_id="s1",
-            now=_ts(2026, 12, 19, 14, 0),
-            state_dir=self.state_dir,
+    def _say(self, event: str, when: dt.datetime, session: str = "s1") -> str:
+        return timesense.evaluate(event=event, agent="claude", session_id=session, now=when, state_dir=self.state_dir)
+
+    def test_every_turn_is_stamped_and_short_gaps_add_nothing(self) -> None:
+        self.assertEqual(
+            self._say("session_start", _ts(2026, 12, 19, 21, 30)),
+            "[timesense: Sat 2026-12-19 21:30 CST (evening) · new session]",
         )
-        self.assertIsNotNone(msg1)
-        self.assertIn("Sat 2026-12-19 14:00 CST (afternoon)", msg1)
-        self.assertIn("new session", msg1)
+        self.assertEqual(self._say("turn", _ts(2026, 12, 19, 21, 31)), "[timesense: Sat 2026-12-19 21:31 CST (evening)]")
+        # 54 minutes and a change of period, but under an hour on the same day: no gap note.
+        self.assertEqual(self._say("turn", _ts(2026, 12, 19, 22, 25)), "[timesense: Sat 2026-12-19 22:25 CST (night)]")
 
-        # First turn 1 minute later: suppressed (0 tokens).
-        msg2 = timesense.evaluate(
-            event="turn",
-            agent="claude",
-            session_id="s1",
-            now=_ts(2026, 12, 19, 14, 1),
-            state_dir=self.state_dir,
+    def test_gap_of_an_hour_or_more_names_the_last_message(self) -> None:
+        self._say("turn", _ts(2026, 12, 19, 14, 10))
+        self.assertEqual(
+            self._say("turn", _ts(2026, 12, 19, 16, 25)),
+            "[timesense: Sat 2026-12-19 16:25 CST (afternoon) · 2h15m since your last message (14:10, afternoon)]",
         )
-        self.assertIsNone(msg2)
 
-        # Rapid follow-up 2 minutes later: still suppressed.
-        msg3 = timesense.evaluate(
-            event="turn",
-            agent="claude",
-            session_id="s1",
-            now=_ts(2026, 12, 19, 14, 3),
-            state_dir=self.state_dir,
+    def test_overnight_says_new_day_and_yesterday(self) -> None:
+        # The case the plugin exists for: "let's do that tomorrow" said last night.
+        self._say("turn", _ts(2026, 12, 19, 23, 10))
+        self.assertEqual(
+            self._say("turn", _ts(2026, 12, 20, 8, 15)),
+            "[timesense: Sun 2026-12-20 08:15 CST (morning) · new day · "
+            "9h5m since your last message (yesterday Sat 23:10, night)]",
         )
-        self.assertIsNone(msg3)
 
-    def test_resumed_session_start_does_not_duplicate_rollover(self) -> None:
-        # CR-05 regression: resumed SessionStart anchors date/period so immediate turn is silent.
-        timesense.evaluate(event="turn", agent="claude", session_id="res1", now=_ts(2026, 12, 19, 23, 15), state_dir=self.state_dir)
-        resume_msg = timesense.evaluate(
-            event="session_start",
-            agent="claude",
-            session_id="res1",
-            now=_ts(2026, 12, 20, 8, 12),
-            state_dir=self.state_dir,
+    def test_day_change_after_a_short_gap_still_says_new_day(self) -> None:
+        self._say("turn", _ts(2026, 12, 19, 23, 50))
+        self.assertIn(
+            "new day · 20m since your last message (yesterday Sat 23:50, night)",
+            self._say("turn", _ts(2026, 12, 20, 0, 10)),
         )
-        self.assertIsNotNone(resume_msg)
-        self.assertIn("resumed session", resume_msg)
-        self.assertIn("+8h57m", resume_msg)
-
-        # 10 seconds later, user submits prompt -> must NOT emit duplicate NEW DAY banner.
-        first_prompt = timesense.evaluate(
-            event="turn",
-            agent="claude",
-            session_id="res1",
-            now=_ts(2026, 12, 20, 8, 12) + dt.timedelta(seconds=10),
-            state_dir=self.state_dir,
-        )
-        self.assertIsNone(first_prompt)
-
-    def test_sustained_rapid_turns_reanchor_every_30m(self) -> None:
-        # WR-02 regression: turns every 4 minutes must re-anchor after 30m.
-        t0 = _ts(2026, 12, 19, 12, 0)
-        timesense.evaluate(event="session_start", agent="claude", session_id="burst1", now=t0, state_dir=self.state_dir)
-        emitted = []
-        for step in range(1, 10):  # 4m, 8m, ..., 36m
-            msg = timesense.evaluate(
-                event="turn",
-                agent="claude",
-                session_id="burst1",
-                now=t0 + dt.timedelta(minutes=step * 4),
-                state_dir=self.state_dir,
-            )
-            if msg is not None:
-                emitted.append((step * 4, msg))
-        self.assertEqual(len(emitted), 1)
-        self.assertEqual(emitted[0][0], 32)
-        self.assertIn("active 32m since last tag", emitted[0][1])
-
-    def test_short_gap_compact_delta(self) -> None:
-        timesense.evaluate(event="turn", agent="claude", session_id="s2", now=_ts(2026, 12, 19, 14, 0), state_dir=self.state_dir)
-        msg = timesense.evaluate(event="turn", agent="claude", session_id="s2", now=_ts(2026, 12, 19, 14, 23), state_dir=self.state_dir)
-        self.assertEqual(msg, "[timesense: +23m · 14:23 CST]")
-
-    def test_same_period_long_gap_no_duplicate_period_and_origin_label(self) -> None:
-        # WR-08 regression: delayed first turn says "session start" and doesn't repeat "(afternoon)".
-        timesense.evaluate(event="session_start", agent="claude", session_id="s2b", now=_ts(2026, 12, 19, 12, 10), state_dir=self.state_dir)
-        msg = timesense.evaluate(event="turn", agent="claude", session_id="s2b", now=_ts(2026, 12, 19, 14, 30), state_dir=self.state_dir)
-        self.assertIsNotNone(msg)
-        self.assertIn("since session start", msg)
-        self.assertNotIn("since session start (afternoon)", msg)
-
-    def test_period_shift_within_same_day(self) -> None:
-        timesense.evaluate(event="turn", agent="codex", session_id="s3", now=_ts(2026, 12, 19, 16, 55), state_dir=self.state_dir)
-        msg = timesense.evaluate(event="turn", agent="codex", session_id="s3", now=_ts(2026, 12, 19, 17, 5), state_dir=self.state_dir)
-        self.assertIsNotNone(msg)
-        self.assertIn("(evening)", msg)
-        self.assertIn("+10m since last msg (afternoon)", msg)
-
-    def test_overnight_rollover(self) -> None:
-        timesense.evaluate(event="turn", agent="claude", session_id="s4", now=_ts(2026, 12, 19, 23, 15), state_dir=self.state_dir)
-        msg = timesense.evaluate(event="turn", agent="claude", session_id="s4", now=_ts(2026, 12, 20, 8, 12), state_dir=self.state_dir)
-        self.assertIsNotNone(msg)
-        self.assertIn("Sun 2026-12-20 08:12 CST (morning)", msg)
-        self.assertIn("NEW DAY (tomorrow from last msg: Sat 23:15 night, +8h57m)", msg)
 
     def test_multi_day_gap(self) -> None:
-        timesense.evaluate(event="turn", agent="claude", session_id="s5", now=_ts(2026, 12, 19, 22, 0), state_dir=self.state_dir)
-        msg = timesense.evaluate(event="turn", agent="claude", session_id="s5", now=_ts(2026, 12, 22, 9, 30), state_dir=self.state_dir)
-        self.assertIsNotNone(msg)
-        self.assertIn("Tue 2026-12-22 09:30 CST (morning)", msg)
-        self.assertIn("+2d11h", msg)
-        self.assertIn("Sat Dec 19, night", msg)
-
-    def test_cadence_excludes_break_gap_from_prev_median(self) -> None:
-        # WR-01 regression: non-uniform prior gaps [2m, 4m, 5m, 50m, 55m] have median 5m.
-        t = _ts(2026, 12, 19, 10, 0)
-        timesense.evaluate(event="turn", agent="claude", session_id="cad1", now=t, state_dir=self.state_dir)
-        for mins in (2, 4, 5, 50, 55):
-            t += dt.timedelta(minutes=mins)
-            timesense.evaluate(event="turn", agent="claude", session_id="cad1", now=t, state_dir=self.state_dir)
-        # Now take an 8h break: prev cadence must still be ~5m, NOT skewed by the 8h break!
-        t += dt.timedelta(hours=8)
-        msg = timesense.evaluate(event="turn", agent="claude", session_id="cad1", now=t, state_dir=self.state_dir)
-        self.assertIsNotNone(msg)
-        self.assertIn("resumed from pause (prev cadence ~5m)", msg)
-
-    def test_cross_timezone_and_same_day_backward_clock_shift(self) -> None:
-        # WR-03 regression: 10 minutes elapsed across CST -> UTC is NOT a new day!
-        timesense.evaluate(event="turn", agent="claude", session_id="tz1", now=_ts(2026, 12, 19, 23, 55, CST), state_dir=self.state_dir)
-        msg = timesense.evaluate(event="turn", agent="claude", session_id="tz1", now=_ts(2026, 12, 20, 6, 5, UTC), state_dir=self.state_dir)
-        self.assertIsNotNone(msg)
-        self.assertNotIn("NEW DAY", msg)
-        self.assertIn("+10m", msg)
-
-        # Same-day backward clock jump (-2h) must emit clock shift detected.
-        timesense.evaluate(event="turn", agent="claude", session_id="bw1", now=_ts(2026, 12, 19, 15, 0), state_dir=self.state_dir)
-        msg_bw = timesense.evaluate(event="turn", agent="claude", session_id="bw1", now=_ts(2026, 12, 19, 13, 0), state_dir=self.state_dir)
-        self.assertIsNotNone(msg_bw)
-        self.assertIn("clock shift detected", msg_bw)
-
-    def test_ephemeral_mode_retains_anchor_and_cadence(self) -> None:
-        t0 = _ts(2026, 12, 19, 14, 0)
-        msg = None
-        for i in range(6):
-            msg = timesense.evaluate(
-                event="turn",
-                agent="hermes",
-                session_id="h1",
-                ephemeral=True,
-                now=t0 + dt.timedelta(minutes=i),
-                state_dir=self.state_dir,
-            )
-            self.assertIsNotNone(msg)
-        assert msg is not None
-        self.assertIn("active burst", msg)
-        self.assertIn("turn 6", msg)
-
-        msg_next = timesense.evaluate(
-            event="turn",
-            agent="hermes",
-            session_id="h1",
-            ephemeral=True,
-            now=_ts(2026, 12, 20, 8, 5),
-            state_dir=self.state_dir,
+        self._say("turn", _ts(2026, 12, 20, 8, 50))
+        self.assertIn(
+            "new day · 2d since your last message (Sun Dec 20 08:50, morning)",
+            self._say("turn", _ts(2026, 12, 22, 8, 50)),
         )
-        assert msg_next is not None
-        self.assertIn("NEW DAY", msg_next)
-        self.assertIn("session", msg_next)
-        self.assertIn("resumed from pause", msg_next)
 
-    def test_subagent_does_not_pollute_global_counters(self) -> None:
-        # WR-06 regression
-        timesense.evaluate(event="session_start", agent="claude", session_id="main1", now=_ts(2026, 12, 19, 9, 0), state_dir=self.state_dir)
-        for i in range(5):
-            timesense.evaluate(
-                event="session_start",
-                agent="claude",
-                session_id=f"sub{i}",
-                is_subagent=True,
-                now=_ts(2026, 12, 19, 9, 5 + i),
-                state_dir=self.state_dir,
-            )
-        msg2 = timesense.evaluate(event="session_start", agent="claude", session_id="main2", now=_ts(2026, 12, 19, 11, 0), state_dir=self.state_dir)
-        self.assertIn("2nd session today", msg2)
-        self.assertIn("last active 2h ago", msg2)
-
-    def test_corrupt_state_and_bad_field_types_fail_open(self) -> None:
-        # WR-04 regression
-        p = self.state_dir / "state.json"
-        p.write_text('{"sessions": [], "global": null}', encoding="utf-8")
-        msg = timesense.evaluate(event="session_start", agent="claude", session_id="c1", now=_ts(2026, 12, 19, 14, 0), state_dir=self.state_dir)
-        self.assertIsNotNone(msg)
-        self.assertIn("new session", msg)
-
-        p.write_text("{not valid json", encoding="utf-8")
-        msg2 = timesense.evaluate(event="session_start", agent="claude", session_id="c2", now=_ts(2026, 12, 19, 14, 5), state_dir=self.state_dir)
-        self.assertIsNotNone(msg2)
-        self.assertIn("new session", msg2)
-
-    def test_status_agent_filter_and_reset_scoping(self) -> None:
-        # WR-07 regression
-        timesense.evaluate(event="session_start", agent="claude", session_id="shared", now=_ts(2026, 12, 19, 14, 0), state_dir=self.state_dir)
-        timesense.evaluate(event="turn", agent="codex", session_id="shared", now=_ts(2026, 12, 19, 14, 1), state_dir=self.state_dir)
-
-        info_codex = timesense.status_summary("shared", "codex", state_dir=self.state_dir)
-        self.assertEqual(info_codex["active_session"]["key"], "codex:shared")
-
-        timesense.reset_state("shared", agent="claude", state_dir=self.state_dir)
-        info_after = timesense.status_summary("shared", "codex", state_dir=self.state_dir)
-        self.assertEqual(info_after["tracked_sessions"], 1)
-        self.assertEqual(info_after["active_session"]["key"], "codex:shared")
-
-    def test_concurrent_evaluate_preserves_all_sessions(self) -> None:
-        # CR-04 regression: parallel threads writing distinct sessions must lose zero records.
-        def _worker(idx: int) -> None:
-            timesense.evaluate(
-                event="turn",
-                agent="claude",
-                session_id=f"conc-{idx}",
-                now=_ts(2026, 12, 19, 14, 0) + dt.timedelta(seconds=idx),
-                state_dir=self.state_dir,
-            )
-
-        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-            list(pool.map(_worker, range(24)))
-
-        info = timesense.status_summary(state_dir=self.state_dir)
-        self.assertEqual(info["tracked_sessions"], 24)
-
-    def test_state_is_written_only_under_the_lock(self) -> None:
-        # CR-04 regression: a write outside _state_lock loses concurrent sessions.
-        src = (ROOT / "core" / "timesense.py").read_text(encoding="utf-8")
-        calls = [ln.strip() for ln in src.splitlines() if "_write_state(" in ln and not ln.lstrip().startswith("def ")]
+    def test_resumed_session_reports_the_gap_once(self) -> None:
+        # CR-05 regression: the first prompt after a resumed SessionStart must not repeat the gap.
+        self._say("turn", _ts(2026, 12, 19, 23, 15))
+        self.assertIn("new day", self._say("session_start", _ts(2026, 12, 20, 8, 12)))
         self.assertEqual(
-            calls,
-            ["_write_state(self.path, state)"],
-            msg="core/timesense.py: write state only with `with _state_lock(path) as st: ... st.save(state)`; "
-            "_write_state is called from _LockedState.save alone",
+            self._say("turn", _ts(2026, 12, 20, 8, 12) + dt.timedelta(seconds=10)),
+            "[timesense: Sun 2026-12-20 08:12 CST (morning)]",
         )
+
+    def test_delayed_first_message_is_measured_from_session_start(self) -> None:
+        # WR-08 regression: no "last message" before the user has sent one.
+        self._say("session_start", _ts(2026, 12, 19, 9, 0))
+        self.assertIn("2h since the session started (09:00, morning)", self._say("turn", _ts(2026, 12, 19, 11, 0)))
+
+    def test_timezone_change_compares_local_calendar_days(self) -> None:
+        # WR-03 regression: 23:30 CST is 21:30 PST the same day, 30 minutes before 22:00 PST.
+        pst = dt.timezone(dt.timedelta(hours=-8), name="PST")
+        self._say("turn", _ts(2026, 12, 19, 23, 30))
+        self.assertEqual(
+            self._say("turn", _ts(2026, 12, 19, 22, 0, tz=pst)),
+            "[timesense: Sat 2026-12-19 22:00 PST (night)]",
+        )
+
+    def test_parallel_sessions_keep_separate_clocks(self) -> None:
+        # CR-04/WR-06 regression: one file per session, so parallel sessions can't clobber each other.
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            outs = list(pool.map(lambda i: self._say("turn", _ts(2026, 12, 19, 14, 0), session=f"conc-{i}"), range(24)))
+        self.assertTrue(all(o.endswith("· new session]") for o in outs))
+        self.assertEqual(len(list((self.state_dir / "sessions").glob("*.json"))), 24)
+        self.assertEqual(
+            self._say("turn", _ts(2026, 12, 19, 14, 5), session="conc-7"),
+            "[timesense: Sat 2026-12-19 14:05 CST (afternoon)]",
+        )
+
+    def test_corrupt_state_starts_a_new_session(self) -> None:
+        path = timesense._session_file(self.state_dir, "claude", "s1", None)
+        path.parent.mkdir(parents=True)
+        for junk in ('{"last": 5, "event": []}', "not json", "[]"):
+            path.write_text(junk, encoding="utf-8")
+            self.assertIn("new session", self._say("turn", _ts(2026, 12, 19, 14, 0)))
+
+    def test_idle_sessions_are_forgotten_at_session_start(self) -> None:
+        now = _ts(2026, 12, 19, 14, 0)
+        self._say("turn", now, session="old")
+        old = timesense._session_file(self.state_dir, "claude", "old", None)
+        stale = now.timestamp() - (timesense.FORGET_DAYS + 1) * 86400
+        os.utime(old, (stale, stale))
+        self._say("session_start", now, session="new")
+        self.assertFalse(old.exists())
+        self.assertTrue(timesense._session_file(self.state_dir, "claude", "new", None).exists())
 
     def test_plugin_data_does_not_override_writable_default_state_dir(self) -> None:
         # CR-07 regression
@@ -324,7 +180,8 @@ class TestAdaptersAndInstaller(unittest.TestCase):
             out = self._run_hook(script, agent, "session_start", {"session_id": f"{agent}1", "cwd": "/tmp"})
             self.assertTrue(out.startswith("[timesense:"))
             out2 = self._run_hook(script, agent, "turn", {"session_id": f"{agent}1", "cwd": "/tmp"})
-            self.assertEqual(out2, "")
+            self.assertTrue(out2.startswith("[timesense:"))
+            self.assertNotIn("new session", out2)
 
     def test_antigravity_invocation_gating_and_schema(self) -> None:
         script = ROOT / "plugins" / "antigravity" / "scripts" / "timesense.py"
@@ -385,14 +242,14 @@ class TestAdaptersAndInstaller(unittest.TestCase):
             # Call with exactly the kwargs Hermes passes. A second Hermes session must get
             # its own anchor; an adapter keyed on a kwarg Hermes never sends would merge them.
             hook = registered["pre_llm_call"]
-            res1 = hook(**HERMES_PRE_LLM_CALL_KWARGS)
-            self.assertIsInstance(res1, dict)
-            self.assertTrue(res1["context"].startswith("[timesense:"))
+            self.assertIn("new session", hook(**HERMES_PRE_LLM_CALL_KWARGS)["context"])
             other = dict(HERMES_PRE_LLM_CALL_KWARGS, session_id="hermes-other", task_id="other-task")
-            self.assertIsNotNone(hook(**other), msg="a new Hermes session_id must start a new session")
-            # Immediate next turn in the first session is silent (persisted mode).
+            self.assertIn("new session", hook(**other)["context"], msg="a new Hermes session_id must start a new session")
+            # The next turn in the first session is stamped as a continuation.
             again = dict(HERMES_PRE_LLM_CALL_KWARGS, turn_id="hermes-turn-2", is_first_turn=False)
-            self.assertIsNone(hook(**again))
+            res = hook(**again)["context"]
+            self.assertTrue(res.startswith("[timesense:"))
+            self.assertNotIn("new session", res)
         finally:
             sys.dont_write_bytecode = old_dont_write
             if old_state_env is None:

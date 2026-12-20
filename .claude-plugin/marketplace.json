@@ -1,6 +1,6 @@
 {
   "name": "ai-timesense",
-  "description": "Adaptive, low-token temporal awareness plugins for Claude Code, Codex CLI, Hermes Agent, and Antigravity.",
+  "description": "Background clock plugins for Claude Code, Codex CLI, Hermes Agent, and Antigravity.",
   "owner": {
     "name": "Jim Dawdy"
   },
@@ -8,7 +8,7 @@
     {
       "name": "ai-timesense",
       "source": "./plugins/claude",
-      "description": "Lightweight adaptive background clock giving AI agents chronology, duration, day/period rollovers, and work cadence with near-zero token overhead."
+      "description": "Stamps each turn with the date and time, and notes the gap since your last message after an hour or a new day."
     }
   ]
 }

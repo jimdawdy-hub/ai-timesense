@@ -1,5 +1,5 @@
 {
   "name": "ai-timesense",
-  "description": "Adaptive, low-token background clock for Antigravity/Gemini. Tracks chronology, elapsed duration between turns, day/period rollovers, and work cadence.",
+  "description": "Background clock for Antigravity/Gemini: stamps each turn with the date and time, and notes the gap since your last message after an hour or a new day.",
   "author": "Jim Dawdy"
 }

@@ -1,35 +1,23 @@
 # ai-timesense
 
-A lightweight, adaptive background clock for AI agents — packaged as standalone plugins for **Claude Code**, **Codex CLI**, **Hermes Agent**, and **Antigravity / Gemini**.
+A lightweight background clock for AI agents — packaged as standalone plugins for **Claude Code**, **Codex CLI**, **Hermes Agent**, and **Antigravity / Gemini**.
 
-Zero third-party dependencies (Python 3 stdlib only). One canonical core engine (`core/timesense.py`), four thin native adapters.
+Zero third-party dependencies (Python 3.9+ standard library only). One core (`core/timesense.py`), four thin adapters.
 
-## Why not just stamp every prompt with `date`?
+## What the agent sees
 
-A stateless timestamp on every prompt has two problems:
+One line at the start of every turn:
 
-1. **Token waste during active work.** Rapid back-and-forth coding turns don't need a full `Saturday, 2026-12-19 02:03 PM CST (afternoon)` repeated 30 times an hour.
-2. **No sense of duration or rhythm.** Raw timestamps don't tell the model whether a gap was 45 seconds, 9 hours overnight, or a return from a multi-day break after an active coding burst.
+```text
+[timesense: Sat 2026-12-19 21:30 CST (evening) · new session]
+[timesense: Sat 2026-12-19 21:56 CST (evening)]
+[timesense: Sat 2026-12-19 23:10 CST (night) · 1h14m since your last message (21:56, evening)]
+[timesense: Sun 2026-12-20 08:15 CST (morning) · new day · 9h5m since your last message (yesterday Sat 23:10, night)]
+```
 
-`ai-timesense` keeps a tiny, lock-protected atomic state file (`~/.local/state/ai-timesense/state.json`) per session and emits **only what changed** — giving the agent:
+Each turn keeps its own stamp in the conversation history, so when you say "let's pick this up tomorrow" and come back the next morning, the agent sees both moments. The gap note appears only after an hour or more, or when the day has changed, so it also survives context compaction, which can drop the earlier stamps.
 
-- **Chronology** — session start anchors, day rollovers (`NEW DAY`), and cross-session history (`2nd session today · last active 3h10m ago`).
-- **Duration** — exact elapsed time between turns (`+23m`, `+8h57m`, `+2d11h`) plus a 30-minute re-anchor during sustained rapid bursts so the wall clock never drifts silently.
-- **Periodicity / cadence** — lightweight burst/break detection from a 20-sample active-gap ring buffer (`active burst (~1m/turn)`, `resumed from pause (prev cadence ~2m)`).
-
-## Token Budget
-
-| Situation | Persisted harnesses (Claude Code, Codex, Hermes, Antigravity) | Approx tokens |
-|---|---|---:|
-| Session start | `[timesense: Sat 2026-12-19 14:00 CST (afternoon) · new session]` | ~14 |
-| Rapid turn (`< 5m`, same day & period) | *(silent — nothing injected; re-anchored every 30m)* | **0** |
-| Sustained rapid burst (30m since last tag) | `[timesense: 14:30 CST · active 30m since last tag]` | ~10 |
-| Short pause (`5m–60m`) | `[timesense: +23m · 14:23 CST]` | ~8 |
-| Period shift or `>= 60m` gap | `[timesense: Sat 2026-12-19 17:15 CST (evening) · +3h15m since last msg (afternoon)]` | ~18 |
-| Overnight rollover | `[timesense: Sun 2026-12-20 08:12 CST (morning) · NEW DAY (tomorrow from last msg: Sat 23:15 night, +8h57m)]` | ~22 |
-| Multi-day gap | `[timesense: Tue 2026-12-22 09:30 CST (morning) · +2d11h since last msg (Sat Dec 19, night)]` | ~20 |
-
-For genuinely stateless/ephemeral harnesses where prior turn context is not replayed, pass `--ephemeral` (or set `AI_TIMESENSE_HERMES_EPHEMERAL=1` in Hermes) to emit a compact anchor + session age/cadence on every turn.
+A line costs about 15 to 30 tokens. The only stored state is one small file per session holding the time of its last message.
 
 ## Repository Layout
 
@@ -37,7 +25,7 @@ For genuinely stateless/ephemeral harnesses where prior turn context is not repl
 ai-timesense/
 ├── core/
 │   ├── timesense.py              # Single source of truth (zero-dep stdlib)
-│   └── SKILL.md                  # Guidance for interpreting [timesense: ...] tags
+│   └── SKILL.md                  # How the agent should read the clock line
 ├── .claude-plugin/marketplace.json
 ├── .agents/plugins/marketplace.json
 ├── plugins/
@@ -49,7 +37,8 @@ ai-timesense/
 │   ├── sync.py                   # Copies core/ into standalone plugin bundles (--check for CI + version parity)
 │   └── install.py                # Safe atomic hook-merging installer/uninstaller (--dry-run, --agent, --uninstall)
 └── tests/
-    └── test_timesense.py         # Unit, concurrency, installer, manifest & adapter tests
+    ├── test_timesense.py         # Core, adapter, installer & manifest tests
+    └── test_harness_contracts.py # Runs every hook the way its harness does
 ```
 
 Each plugin folder is **self-contained** (no brittle `../../` paths or symlinks). `scripts/sync.py --check` enforces byte-for-byte parity with `core/` and version parity across plugin manifests.
@@ -69,20 +58,12 @@ python3 scripts/install.py --uninstall        # remove cleanly
 
 - **Claude Code:** Uses plain stdout on `SessionStart` and `UserPromptSubmit` (reliable across CLI and IDE extensions). Can also be added as a marketplace plugin via `.claude-plugin/marketplace.json`.
 - **Codex CLI:** Requires `[features] hooks = true` in `~/.codex/config.toml`. After installing, run `codex` once and approve the new hook hash in `/hooks`. Marketplace packaging is in `.agents/plugins/marketplace.json` and `plugins/codex/.codex-plugin/plugin.json`.
-- **Hermes Agent:** Runs in-process via `pre_llm_call`. Hermes plugins under `~/.hermes/plugins/` are opt-in: `install.py` runs `hermes plugins enable ai-timesense` automatically (or enable it manually in `~/.hermes/config.yaml` under `plugins.enabled`) and restart Hermes. Hermes already persists `pre_llm_call` context across turns in its `api_content` sidecar for standard API modes (set `AI_TIMESENSE_HERMES_EPHEMERAL=1` only for stateless modes like `codex_app_server`). Keep `gateway.message_timestamps.enabled: false` in `~/.hermes/config.yaml` to avoid duplicate timestamps alongside Hermes's built-in date header.
+- **Hermes Agent:** Runs in-process via `pre_llm_call`. Hermes plugins under `~/.hermes/plugins/` are opt-in: `install.py` runs `hermes plugins enable ai-timesense` automatically (or add it to `plugins.enabled` in `~/.hermes/config.yaml`), then restart Hermes. Keep `gateway.message_timestamps.enabled: false` in `~/.hermes/config.yaml` to avoid double time stamps.
 - **Antigravity / Gemini:** Uses native root `hooks.json` with `SessionStart` and `PreInvocation`. Gated on `invocationNum == 0` so multi-step tool loops only evaluate once per user turn, returning strict camelCase `injectSteps` protojson (`systemMessage` persists in the trajectory and renders as a collapsible System Message row in the UI on non-suppressed turns).
 
-## CLI
+## State
 
-```bash
-python3 core/timesense.py status                    # show active session age, turn count, cadence
-python3 core/timesense.py status --agent claude     # filter by agent
-python3 core/timesense.py status --json             # machine-readable status
-python3 core/timesense.py reset --all               # delete stored state
-python3 core/timesense.py version
-```
-
-State location defaults to `$AI_TIMESENSE_STATE_DIR`, then `$XDG_STATE_HOME/ai-timesense`, then `~/.local/state/ai-timesense/state.json` (falling back to `$PLUGIN_DATA` / `$CLAUDE_PLUGIN_DATA` only if `$HOME` is unwritable). Sessions older than 90 days are auto-pruned and the file is strictly capped at 200 sessions. Concurrent writes are serialized via an advisory lock file.
+Each session's last-message time is stored in `~/.local/state/ai-timesense/sessions/` (or `$AI_TIMESENSE_STATE_DIR`, or `$XDG_STATE_HOME/ai-timesense`; `$PLUGIN_DATA` is used only if `$HOME` is read-only). Files for sessions idle 30 days are deleted at the next session start. To reset, delete that folder.
 
 ## Development
 

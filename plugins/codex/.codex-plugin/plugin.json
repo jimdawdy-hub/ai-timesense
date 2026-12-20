@@ -1,7 +1,7 @@
 {
   "name": "ai-timesense",
-  "version": "0.1.0",
-  "description": "Adaptive, low-token background clock for Codex CLI. Tracks chronology, elapsed duration between turns, day/period rollovers, and work cadence.",
+  "version": "0.2.0",
+  "description": "Background clock for Codex CLI: stamps each turn with the date and time, and notes the gap since your last message after an hour or a new day.",
   "skills": "./skills/",
   "hooks": "./hooks/hooks.json"
 }
