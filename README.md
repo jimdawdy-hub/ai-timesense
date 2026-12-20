@@ -54,8 +54,8 @@ ai-timesense/
 ├── .claude-plugin/marketplace.json
 ├── .agents/plugins/marketplace.json
 ├── plugins/
-│   ├── claude/                   # Claude Code plugin (SessionStart + UserPromptSubmit)
-│   ├── codex/                    # Codex CLI plugin (SessionStart + UserPromptSubmit)
+│   ├── claude/                   # Claude Code plugin (SessionStart, UserPromptSubmit, PostToolUse)
+│   ├── codex/                    # Codex CLI plugin (SessionStart, UserPromptSubmit, PostToolUse)
 │   ├── hermes/ai-timesense/      # Hermes in-process plugin (pre_llm_call)
 │   └── antigravity/              # Antigravity plugin (PreInvocation; invocationNum 0 is the user's turn)
 ├── scripts/
@@ -90,7 +90,7 @@ python3 scripts/install.py --uninstall        # remove cleanly
 
 State lives in `~/.local/state/ai-timesense/` (or `$AI_TIMESENSE_STATE_DIR`, or `$XDG_STATE_HOME/ai-timesense`; `$PLUGIN_DATA` is used only if `$HOME` is read-only).
 
-- `sessions/` holds one small file per session: the time of its last message and of its last stamp. Files for sessions idle 30 days are deleted at the next session start. Deleting the folder resets every session.
+- `sessions/` holds one small file per session: the time of its last message and of its last stamp. Files for sessions idle 30 days are deleted whenever a session starts. Deleting the folder resets every session.
 - `life/` holds one birthday file per agent name. Nothing ever deletes it, and hooks never rewrite it, even if it becomes unreadable; only `birthday NAME --set` replaces it. Back it up with the rest of your home directory if the agent's age matters to you.
 
 ## Development
