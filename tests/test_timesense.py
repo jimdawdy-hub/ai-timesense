@@ -367,12 +367,17 @@ class TestAdaptersAndInstaller(unittest.TestCase):
         self.assertEqual(len(data["hooks"]["UserPromptSubmit"]), 2)
         self.assertEqual(len(data["hooks"]["SessionStart"]), 1)
         self.assertTrue(skill_dst.exists())
+        # A quick install hooks exactly what the marketplace plugin hooks.
+        plugin_events = set(json.loads((ROOT / "plugins" / "claude" / "hooks" / "hooks.json").read_text())["hooks"])
+        self.assertEqual(set(data["hooks"]), plugin_events)
+        self.assertIn("--event tool", data["hooks"]["PostToolUse"][0]["hooks"][0]["command"])
 
         # Uninstall -> removes only timesense hooks, preserves sibling tdd hook.
         installer.install_hook_json(cfg, "claude", True, False, skill_dst=skill_dst)
         data2 = json.loads(cfg.read_text(encoding="utf-8"))
         self.assertEqual(len(data2["hooks"]["UserPromptSubmit"]), 1)
         self.assertNotIn("SessionStart", data2["hooks"])
+        self.assertNotIn("PostToolUse", data2["hooks"])
         self.assertFalse(skill_dst.exists())
 
         # Uninstall on missing file -> must NOT create the file.

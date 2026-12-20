@@ -99,6 +99,22 @@ def _install_skill_file(skill_dst: Path, uninstall: bool, dry_run: bool) -> None
     print(f"installed {skill_dst}")
 
 
+def manifest_events(agent: str) -> list[tuple[str, str]]:
+    """(harness event, --event value) pairs from the plugin's own hooks.json.
+
+    The plugin manifest is the one list of hooked events, so a quick install and a
+    marketplace install always hook the same events.
+    """
+    data = json.loads((ROOT / "plugins" / agent / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+    pairs = []
+    for event_key, groups in data["hooks"].items():
+        match = re.search(r"--event (\S+)", groups[0]["hooks"][0]["command"])
+        if match is None:
+            raise ValueError(f"plugins/{agent}/hooks/hooks.json: {event_key} command has no --event")
+        pairs.append((event_key, match.group(1)))
+    return pairs
+
+
 def install_hook_json(
     config_path: Path,
     agent: str,
@@ -126,7 +142,7 @@ def install_hook_json(
 
     script = ROOT / "core" / "timesense.py"
 
-    for event_key, cli_event in (("SessionStart", "session_start"), ("UserPromptSubmit", "turn")):
+    for event_key, cli_event in manifest_events(agent):
         existing = hooks.get(event_key, [])
         if not isinstance(existing, list):
             existing = []
