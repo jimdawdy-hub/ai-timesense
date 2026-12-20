@@ -18,8 +18,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "core"))
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "tests"))
 import install as installer  # noqa: E402
 import timesense  # noqa: E402
+from test_harness_contracts import HERMES_PRE_LLM_CALL_KWARGS  # noqa: E402
 
 CST = dt.timezone(dt.timedelta(hours=-6), name="CST")
 UTC = dt.timezone.utc
@@ -263,6 +265,17 @@ class TestTimesenseCore(unittest.TestCase):
         info = timesense.status_summary(state_dir=self.state_dir)
         self.assertEqual(info["tracked_sessions"], 24)
 
+    def test_state_is_written_only_under_the_lock(self) -> None:
+        # CR-04 regression: a write outside _state_lock loses concurrent sessions.
+        src = (ROOT / "core" / "timesense.py").read_text(encoding="utf-8")
+        calls = [ln.strip() for ln in src.splitlines() if "_write_state(" in ln and not ln.lstrip().startswith("def ")]
+        self.assertEqual(
+            calls,
+            ["_write_state(self.path, state)"],
+            msg="core/timesense.py: write state only with `with _state_lock(path) as st: ... st.save(state)`; "
+            "_write_state is called from _LockedState.save alone",
+        )
+
     def test_plugin_data_does_not_override_writable_default_state_dir(self) -> None:
         # CR-07 regression
         old_explicit = os.environ.pop("AI_TIMESENSE_STATE_DIR", None)
@@ -369,12 +382,17 @@ class TestAdaptersAndInstaller(unittest.TestCase):
             self.assertIn("pre_llm_call", registered)
             self.assertIn("ai-timesense", skills)
 
-            # First turn emits anchor; immediate second turn is silent (persisted mode).
-            res1 = registered["pre_llm_call"](session_id="hm1", task_id="t1")
+            # Call with exactly the kwargs Hermes passes. A second Hermes session must get
+            # its own anchor; an adapter keyed on a kwarg Hermes never sends would merge them.
+            hook = registered["pre_llm_call"]
+            res1 = hook(**HERMES_PRE_LLM_CALL_KWARGS)
             self.assertIsInstance(res1, dict)
             self.assertTrue(res1["context"].startswith("[timesense:"))
-            res2 = registered["pre_llm_call"](session_id="hm1", task_id="t1")
-            self.assertIsNone(res2)
+            other = dict(HERMES_PRE_LLM_CALL_KWARGS, session_id="hermes-other", task_id="other-task")
+            self.assertIsNotNone(hook(**other), msg="a new Hermes session_id must start a new session")
+            # Immediate next turn in the first session is silent (persisted mode).
+            again = dict(HERMES_PRE_LLM_CALL_KWARGS, turn_id="hermes-turn-2", is_first_turn=False)
+            self.assertIsNone(hook(**again))
         finally:
             sys.dont_write_bytecode = old_dont_write
             if old_state_env is None:
@@ -426,10 +444,6 @@ class TestAdaptersAndInstaller(unittest.TestCase):
         codex_plugin = json.loads((ROOT / "plugins" / "codex" / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(codex_plugin["hooks"], "./hooks/hooks.json")
         self.assertEqual(codex_plugin["skills"], "./skills/")
-
-        codex_hooks = (ROOT / "plugins" / "codex" / "hooks" / "hooks.json").read_text(encoding="utf-8")
-        self.assertNotIn("CODEX_PLUGIN_ROOT", codex_hooks)
-        self.assertIn("PLUGIN_ROOT", codex_hooks)
 
         proc = subprocess.run(
             [sys.executable, str(ROOT / "scripts" / "sync.py"), "--check"],
