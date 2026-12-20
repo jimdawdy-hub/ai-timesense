@@ -395,6 +395,17 @@ class TestAdaptersAndInstaller(unittest.TestCase):
         installer.install_hook_json(missing, "codex", True, False)
         self.assertFalse(missing.exists())
 
+    def test_hermes_manifest_scalars_parse_as_yaml(self) -> None:
+        # Hermes refused v0.3.0's plugin.yaml: an unquoted ": " inside a value is a YAML error.
+        manifest = ROOT / "plugins" / "hermes" / "ai-timesense" / "plugin.yaml"
+        for n, line in enumerate(manifest.read_text(encoding="utf-8").splitlines(), 1):
+            key, sep, value = line.partition(": ")
+            value = value.strip()
+            if not sep or line.startswith((" ", "-", "#")) or value[:1] in ("\"", "'"):
+                continue
+            self.assertNotIn(": ", value, msg=f"{manifest.relative_to(ROOT)}:{n}: quote the {key} value; "
+                             "an unquoted ': ' makes Hermes reject the manifest")
+
     def test_manifests_and_sync_parity(self) -> None:
         # CR-01 schema checks
         codex_mkt = json.loads((ROOT / ".agents" / "plugins" / "marketplace.json").read_text(encoding="utf-8"))
