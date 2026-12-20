@@ -23,6 +23,18 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/scripts/timesense.py\" hook --agent codex --event tool",
+            "commandWindows": "py -3 \"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/scripts/timesense.py\" hook --agent codex --event tool",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   }
 }

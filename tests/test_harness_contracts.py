@@ -30,7 +30,10 @@ HARNESSES = {
         "hooks_file": ROOT / "plugins" / "claude" / "hooks" / "hooks.json",
         "env": {"CLAUDE_PLUGIN_ROOT": "plugin"},
         "cwd": "workspace",
-        "events": {"SessionStart": "session_start", "UserPromptSubmit": "turn"},
+        "events": {"SessionStart": "session_start", "UserPromptSubmit": "turn", "PostToolUse": "tool"},
+        # Events whose context Claude Code reads only from hookSpecificOutput.additionalContext
+        # (hooks reference, "PostToolUse decision control"); plain stdout there is not injected.
+        "json_context_events": {"PostToolUse"},
     },
     "codex": {
         "source": "openai/codex codex-rs/hooks/src/engine/discovery.rs:334-339 "
@@ -45,7 +48,10 @@ HARNESSES = {
             "CLAUDE_PLUGIN_DATA": "data",
         },
         "cwd": "workspace",
-        "events": {"SessionStart": "session_start", "UserPromptSubmit": "turn"},
+        "events": {"SessionStart": "session_start", "UserPromptSubmit": "turn", "PostToolUse": "tool"},
+        # codex-rs/hooks/src/events/post_tool_use.rs parse_completed: only JSON with
+        # hookSpecificOutput.additionalContext reaches the model; other stdout is dropped.
+        "json_context_events": {"PostToolUse"},
     },
     "antigravity": {
         "source": "UNVERIFIED: commands are relative to the plugin dir, as the "
@@ -55,6 +61,7 @@ HARNESSES = {
         "env": {},
         "cwd": "plugin",
         "events": {"SessionStart": "session_start", "PreInvocation": "turn"},
+        "json_context_events": set(),
     },
 }
 
@@ -143,6 +150,10 @@ class TestHarnessHookContracts(unittest.TestCase):
                         msg=f"{agent} {event} hook printed nothing on a fresh session; "
                         f"it should emit a time anchor.\ncommand: {command}",
                     )
+                    if event in spec["json_context_events"]:
+                        out = json.loads(proc.stdout)["hookSpecificOutput"]
+                        self.assertEqual(out["hookEventName"], event, msg=f"{agent} {event} must name its own event")
+                        self.assertTrue(out["additionalContext"].startswith("[timesense:"))
 
 
 if __name__ == "__main__":

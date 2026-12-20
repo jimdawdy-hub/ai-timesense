@@ -18,6 +18,7 @@ python3 scripts/sync.py && python3 -m unittest discover -s tests
 | Edit `core/timesense.py` and `core/SKILL.md` only, then run `python3 scripts/sync.py`. The files under `plugins/` are generated copies. | `sync.py --check` inside `test_manifests_and_sync_parity`; a generated header in each Python copy. |
 | `VERSION` in `core/timesense.py` is the version source; manifests must match it. | `sync.py --check`. |
 | Keep state to one file per session (`_session_file`). A shared state file caused the lost-update bugs (CR-04, WR-06). | Design: no shared state file exists; `test_parallel_sessions_keep_separate_clocks`. |
+| A birthday file (`life/`) is written once and never rewritten by a hook, even when unreadable. Only `birthday NAME --set` replaces it. | `_birthday` writes with `_write_json(replace=False)`, an atomic create-if-absent; `test_unreadable_birthday_is_never_overwritten`, `test_birthday_outlives_idle_session_cleanup`. |
 | Core code must run on Python 3.9, the stock macOS `python3` that hooks call. | CI job `macos-system-python`. |
 | Parse timestamps only with `_parse_iso`, compare them as timezone-aware datetimes, and never sort ISO strings. | Behavior tests only (time zone change, corrupt state). Nothing stops a new parse site. |
 | Antigravity runs hook commands from the plugin directory. | Unverified: the contract table marks it so. Confirm it against Antigravity's docs before relying on it. |
