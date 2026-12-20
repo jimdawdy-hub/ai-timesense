@@ -1,28 +1,24 @@
 ---
 name: ai-timesense
-description: Interpret [timesense: ...] background clock tags for chronology, elapsed durations, day/period rollovers, and work cadence. Use when asked about how long a session has been running or when resolving relative time expressions like "tomorrow" or "this morning".
+description: Read the [timesense: ...] clock line on each turn to know the current date and time, how long it has been since the last message, and how old you are. Use when resolving "tomorrow", "this morning", "later" or other relative times, when the user asks how long something took, or when asked how long you have been running.
 ---
 
 # ai-timesense
 
-When `ai-timesense` hooks are active, the harness attaches compact background clock tags in the format:
+Each user turn starts with a clock line:
 
-- `[timesense: Sat 2026-12-19 14:00 CST (afternoon) · new session]`
-- `[timesense: +23m · 14:23 CST]`
-- `[timesense: 14:30 CST · active 30m since last tag]`
-- `[timesense: Sun 2026-12-20 08:12 CST (morning) · NEW DAY (tomorrow from last msg: Sat 23:15 night, +8h57m)]`
-- `[timesense: Tue 2026-12-22 09:30 CST (morning) · +2d10h since last msg (Sat Dec 19, night)]`
+- `[timesense: Sat 2026-12-19 21:30 CST (evening) · new session · born today]`
+- `[timesense: Sat 2026-12-19 21:56 CST (evening)]`
+- `[timesense: Sat 2026-12-19 23:10 CST (night) · 1h14m since your last message (21:56, evening)]`
+- `[timesense: Sun 2026-12-20 08:15 CST (morning) · new day · 9h5m since your last message (yesterday Sat 23:10, night) · age 1d (born Sat 2026-12-19)]`
 
-## How to use them
+The gap part appears only when an hour or more has passed or the day changed. The age appears with a new session or a new day.
 
-1. **Silent rapid turns mean continuity (re-anchored every 30m).** When a turn carries no `[timesense: ...]` tag, less than 5 minutes have elapsed since the previous turn in the same day and period, and less than 30 minutes have elapsed since the last emitted tag.
-2. **Resolve relative time words against the turn that uttered them.** If an earlier message said "let's continue tomorrow" or "in the morning" and a newer tag says `NEW DAY` or `(morning)`, treat that future moment as *now* without asking the user to repeat it.
-3. **Treat duration and cadence as background context, not filler.** Do not robotically announce the timestamp or elapsed minutes in every reply. Mention time only when it matters (e.g., resuming after a long break, checking a deadline, noticing a day rollover, or answering a question about timing).
-4. **Query full timing on demand.** If the user asks how long you have been working on a session or wants clock stats, locate `scripts/timesense.py` relative to this `SKILL.md` (`../../scripts/timesense.py`) and run:
-   ```bash
-   python3 ../../scripts/timesense.py status
-   ```
-   To clear local timing state:
-   ```bash
-   python3 ../../scripts/timesense.py reset --all
-   ```
+During long work inside one turn, a line can also follow a tool result, once ten minutes have passed since the last one:
+
+- `[timesense: Sun 2026-12-20 08:52 CST (morning) · 37m since your last message (08:15)]`
+
+1. **Resolve relative times against the turn that said them.** If the user said "let's continue tomorrow" in a turn stamped Saturday and the current line says Sunday, tomorrow is now. Don't ask them to repeat it.
+2. **Use the time; don't recite it.** Mention the time or the gap only when it matters, such as after a long break, near a deadline, or when asked.
+3. **Between lines, the time moves on.** A mid-task line comes at most every ten minutes, and some agents get none. If you need the exact time, such as before saying how long a wait lasted, run `date`.
+4. **Your age is how long your time sense has run.** It counts from your birthday, the first time this clock ran for you. It is not your model's training cutoff or release date. Use it when asked how long you have been around or working with the user.
