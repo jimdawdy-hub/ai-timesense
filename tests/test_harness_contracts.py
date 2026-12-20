@@ -49,9 +49,10 @@ HARNESSES = {
         },
         "cwd": "workspace",
         "events": {"SessionStart": "session_start", "UserPromptSubmit": "turn", "PostToolUse": "tool"},
-        # codex-rs/hooks/src/events/post_tool_use.rs parse_completed: only JSON with
-        # hookSpecificOutput.additionalContext reaches the model; other stdout is dropped.
-        "json_context_events": {"PostToolUse"},
+        # Codex CLI 0.179.0 treats stdout starting with "[" as JSON on
+        # SessionStart and UserPromptSubmit. PostToolUse also requires JSON context.
+        # See https://github.com/openai/codex/tree/rust-v0.179.0/codex-rs/hooks/src
+        "json_context_events": {"SessionStart", "UserPromptSubmit", "PostToolUse"},
     },
     "antigravity": {
         "source": "https://antigravity.google/docs/build-plugins/ (hook commands run with the "
