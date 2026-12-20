@@ -406,6 +406,22 @@ class TestAdaptersAndInstaller(unittest.TestCase):
             self.assertNotIn(": ", value, msg=f"{manifest.relative_to(ROOT)}:{n}: quote the {key} value; "
                              "an unquoted ': ' makes Hermes reject the manifest")
 
+    def test_installer_backs_up_the_original_settings_once(self) -> None:
+        cfg = Path(self.tmp.name) / "settings.json"
+        original = '{\n    "model": "opus",\n    "hooks": {}\n}\n'
+        cfg.write_text(original, encoding="utf-8")
+        backup = cfg.with_name("settings.json" + installer.BACKUP_SUFFIX)
+        with contextlib.redirect_stdout(io.StringIO()):
+            installer.install_hook_json(cfg, "claude", False, False)
+            self.assertEqual(backup.read_text(encoding="utf-8"), original)
+            installer.install_hook_json(cfg, "claude", True, False)
+            installer.install_hook_json(cfg, "claude", False, False)
+        self.assertEqual(backup.read_text(encoding="utf-8"), original, msg="later installs must keep the pre-install copy")
+        fresh = Path(self.tmp.name) / "new" / "hooks.json"
+        with contextlib.redirect_stdout(io.StringIO()):
+            installer.install_hook_json(fresh, "codex", False, False)
+        self.assertFalse(fresh.with_name("hooks.json" + installer.BACKUP_SUFFIX).exists(), msg="nothing to back up")
+
     def test_manifests_and_sync_parity(self) -> None:
         # CR-01 schema checks
         codex_mkt = json.loads((ROOT / ".agents" / "plugins" / "marketplace.json").read_text(encoding="utf-8"))
