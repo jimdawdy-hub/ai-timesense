@@ -21,6 +21,17 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/timesense.py\" hook --agent claude --event tool",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   }
 }
