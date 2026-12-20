@@ -192,8 +192,9 @@ def install_hook_json(
     if not uninstall and agent == "codex":
         cfg = codex_config_path or (Path.home() / ".codex" / "config.toml")
         cfg_text = cfg.read_text(encoding="utf-8") if cfg.exists() else ""
-        if not re.search(r"^\s*hooks\s*=\s*true\b", cfg_text, re.MULTILINE):
-            print(f"warning: {cfg} does not appear to enable `[features] hooks = true`.")
+        # Hooks are a stable Codex feature, on unless config.toml turns them off.
+        if re.search(r"^\s*hooks\s*=\s*false\b", cfg_text, re.MULTILINE):
+            print(f"warning: {cfg} turns hooks off (`hooks = false`); ai-timesense needs them on.")
         print("note: run `codex` and approve the new hook hash in /hooks once.")
 
 
