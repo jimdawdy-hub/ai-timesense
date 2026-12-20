@@ -34,7 +34,26 @@ def _load_json(path: Path) -> dict[str, Any]:
     return data
 
 
+BACKUP_SUFFIX = ".bak-ai-timesense"
+
+
+def _backup_once(path: Path, dry_run: bool) -> None:
+    """Keep a copy of the user's file as it was before ai-timesense first changed it.
+
+    Later installs leave that copy alone, so it always holds the pre-install version.
+    """
+    backup = path.with_name(path.name + BACKUP_SUFFIX)
+    if not path.exists() or backup.exists():
+        return
+    if dry_run:
+        print(f"[dry-run] would back up {path} -> {backup}")
+        return
+    shutil.copy2(path, backup)
+    print(f"backed up {path} -> {backup}")
+
+
 def _save_json(path: Path, data: dict[str, Any], dry_run: bool) -> None:
+    _backup_once(path, dry_run)
     if dry_run:
         print(f"[dry-run] would write {path}")
         return

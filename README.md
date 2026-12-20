@@ -79,6 +79,8 @@ python3 scripts/install.py --agent claude     # single agent
 python3 scripts/install.py --uninstall        # remove cleanly
 ```
 
+Before its first change to an existing hook settings file, the installer saves a copy beside it as `<file>.bak-ai-timesense` (for example `~/.claude/settings.json.bak-ai-timesense`). Later installs leave that copy alone, so it always holds your settings from before ai-timesense.
+
 ### Per-agent notes
 
 - **Claude Code:** Uses plain stdout on `SessionStart` and `UserPromptSubmit` (reliable across CLI and IDE extensions), and `hookSpecificOutput.additionalContext` JSON on `PostToolUse` for mid-task stamps. Can also be added as a marketplace plugin via `.claude-plugin/marketplace.json`.
