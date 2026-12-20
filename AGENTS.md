@@ -22,7 +22,7 @@ python3 scripts/sync.py && python3 -m unittest discover -s tests
 | The plugin's `hooks.json` is the one list of hooked events. The quick installer reads it (`manifest_events`); never list events in `install.py`. | Design: `manifest_events`; `test_installer_idempotent_preserves_siblings_and_uninstalls_cleanly` compares installed events with the plugin's. |
 | Core code must run on Python 3.9, the stock macOS `python3` that hooks call. | CI job `macos-system-python`. |
 | Parse timestamps only with `_parse_iso`, compare them as timezone-aware datetimes, and never sort ISO strings. | Behavior tests only (time zone change, corrupt state). Nothing stops a new parse site. |
-| Antigravity runs hook commands from the plugin directory. | Unverified: the contract table marks it so. Confirm it against Antigravity's docs before relying on it. |
+| Antigravity runs plugin hook commands from the plugin directory, and `invocationNum` is 0 for the user's turn and counts up per model call after it. | `HARNESSES["antigravity"]` in the contract test (cwd = plugin dir), sourced from Antigravity's plugin docs and a live probe on Antigravity CLI 1.5.30; `test_antigravity_invocation_gating_and_schema`. |
 
 When the operator corrects you, fix the mistake and add its rule here. If the
 rule is already here and nothing enforces it, add the enforcement in the same

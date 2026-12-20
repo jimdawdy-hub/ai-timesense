@@ -57,7 +57,7 @@ ai-timesense/
 │   ├── claude/                   # Claude Code plugin (SessionStart + UserPromptSubmit)
 │   ├── codex/                    # Codex CLI plugin (SessionStart + UserPromptSubmit)
 │   ├── hermes/ai-timesense/      # Hermes in-process plugin (pre_llm_call)
-│   └── antigravity/              # Antigravity plugin (SessionStart + PreInvocation gated on invocationNum == 0)
+│   └── antigravity/              # Antigravity plugin (PreInvocation; invocationNum 0 is the user's turn)
 ├── scripts/
 │   ├── sync.py                   # Copies core/ into standalone plugin bundles (--check for CI + version parity)
 │   └── install.py                # Safe atomic hook-merging installer/uninstaller (--dry-run, --agent, --uninstall)
@@ -84,7 +84,7 @@ python3 scripts/install.py --uninstall        # remove cleanly
 - **Claude Code:** Uses plain stdout on `SessionStart` and `UserPromptSubmit` (reliable across CLI and IDE extensions), and `hookSpecificOutput.additionalContext` JSON on `PostToolUse` for mid-task stamps. Can also be added as a marketplace plugin via `.claude-plugin/marketplace.json`.
 - **Codex CLI:** Requires `[features] hooks = true` in `~/.codex/config.toml`. After installing, run `codex` once and approve the new hook hash in `/hooks`. Marketplace packaging is in `.agents/plugins/marketplace.json` and `plugins/codex/.codex-plugin/plugin.json`.
 - **Hermes Agent:** Runs in-process via `pre_llm_call`, once per user turn. It has no mid-task stamps: Hermes's only mid-turn hook (`transform_tool_result`) keeps one plugin's result, so a stamp could displace another plugin's change, such as a security-guidance warning. Hermes plugins under `~/.hermes/plugins/` are opt-in: `install.py` runs `hermes plugins enable ai-timesense` automatically (or add it to `plugins.enabled` in `~/.hermes/config.yaml`), then restart Hermes. Keep `gateway.message_timestamps.enabled: false` in `~/.hermes/config.yaml` to avoid double time stamps.
-- **Antigravity / Gemini:** Uses native root `hooks.json` with `SessionStart` and `PreInvocation`. `invocationNum == 0` is the user's turn; later invocations in the same turn are mid-task and stamp only after ten minutes of work, returning strict camelCase `injectSteps` protojson (`systemMessage` persists in the trajectory and renders as a collapsible System Message row in the UI on non-suppressed turns).
+- **Antigravity / Gemini:** Uses native root `hooks.json` with `PreInvocation` only, run from the plugin folder. `invocationNum` is 0 for the user's turn and counts up for each model call after it (confirmed on Antigravity CLI 1.5.30), so later invocations are mid-task and stamp only after ten minutes of work. `SessionStart` isn't hooked because it fires in the same second as the first `PreInvocation`. Output is strict camelCase `injectSteps` protojson (`systemMessage` persists in the trajectory and renders as a collapsible System Message row in the UI on non-suppressed turns).
 
 ## State
 

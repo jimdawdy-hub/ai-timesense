@@ -54,13 +54,17 @@ HARNESSES = {
         "json_context_events": {"PostToolUse"},
     },
     "antigravity": {
-        "source": "UNVERIFIED: commands are relative to the plugin dir, as the "
-        "original adapter assumed; no Antigravity source or doc confirms it yet",
+        "source": "https://antigravity.google/docs/build-plugins/ (hook commands run with the "
+        "plugin root as cwd and should use relative paths) and a live probe on Antigravity "
+        "CLI 1.5.30, 2026-12-19: cwd and PLUGIN_ROOT were ~/.gemini/config/plugins/<name>, "
+        "PLUGIN_DATA was set, and invocationNum was 0 at each user turn and counted up per "
+        "model call within it. SessionStart is not hooked: it fires in the same second as "
+        "the first PreInvocation, which already stamps the turn.",
         "plugin": ROOT / "plugins" / "antigravity",
         "hooks_file": ROOT / "plugins" / "antigravity" / "hooks.json",
-        "env": {},
+        "env": {"PLUGIN_ROOT": "plugin", "PLUGIN_DATA": "data"},
         "cwd": "plugin",
-        "events": {"SessionStart": "session_start", "PreInvocation": "turn"},
+        "events": {"PreInvocation": "turn"},
         "json_context_events": set(),
     },
 }
@@ -83,10 +87,18 @@ HERMES_PRE_LLM_CALL_KWARGS = {
 
 def _payload(agent: str, hook_event: str, workspace: str) -> dict:
     if agent == "antigravity":
+        # The keys a PreInvocation payload carried in the live probe.
         return {
+            "artifactDirectoryPath": workspace,
             "conversationId": "contract-ag",
+            "cwd": workspace,
             "hookEventName": hook_event,
+            "initialNumSteps": 1,
             "invocationNum": 0,
+            "lastUserInput": "let's pick this up tomorrow",
+            "modelName": "test-model",
+            "rootConversationId": "contract-ag",
+            "transcriptPath": workspace + "/transcript.jsonl",
             "workspacePaths": [workspace],
         }
     return {"session_id": f"contract-{agent}", "cwd": workspace, "hook_event_name": hook_event}

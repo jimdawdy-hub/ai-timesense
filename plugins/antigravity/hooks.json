@@ -1,12 +1,5 @@
 {
   "ai-timesense": {
-    "SessionStart": [
-      {
-        "type": "command",
-        "command": "python3 ./scripts/timesense.py hook --agent antigravity --event session_start",
-        "timeout": 5
-      }
-    ],
     "PreInvocation": [
       {
         "type": "command",

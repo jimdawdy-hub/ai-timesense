@@ -209,6 +209,16 @@ class TestTimesenseCore(unittest.TestCase):
         self.assertTrue(out.startswith("[timesense: Sun 2026-12-20 02:00 UTC (night)"))
         self.assertIn("unknown AI_TIMESENSE_TZ 'Mars/Olympus_Mons'", out)
 
+    def test_idle_sessions_are_forgotten_when_a_new_session_starts_without_session_start(self) -> None:
+        # Hermes and Antigravity never send session_start; their new sessions must still clean up.
+        now = _ts(2026, 12, 19, 14, 0)
+        self._say("turn", now, session="old")
+        old = timesense._session_file(self.state_dir, "claude", "old", None)
+        stale = now.timestamp() - (timesense.FORGET_DAYS + 1) * 86400
+        os.utime(old, (stale, stale))
+        self._say("turn", now, session="fresh")
+        self.assertFalse(old.exists())
+
     def test_plugin_data_does_not_override_writable_default_state_dir(self) -> None:
         # CR-07 regression
         old_explicit = os.environ.pop("AI_TIMESENSE_STATE_DIR", None)

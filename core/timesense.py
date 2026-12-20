@@ -286,9 +286,10 @@ def evaluate(
     current = _now_local(now, tz)
     root = state_dir or default_state_dir()
     path = _session_file(root, agent, session_id, cwd)
-    if event == "session_start":
-        _forget_idle_sessions(path.parent, current)
     last, last_event, stamped = _read_session(path)
+    if event == "session_start" or stamped is None:
+        # Hermes and Antigravity send no session_start, so a session's first stamp counts too.
+        _forget_idle_sessions(path.parent, current)
 
     parts = [stamp(current)]
     show_age = False
@@ -346,7 +347,7 @@ def handle_hook(agent: str, event: str | None = None) -> int:
         if event is None:
             event = _event_from_payload(payload)
         if agent == "antigravity" and event != "session_start" and payload.get("invocationNum") not in (None, 0):
-            event = "tool"  # PreInvocation fires before every model call; later ones are mid-turn.
+            event = "tool"  # invocationNum is 0 for the user's turn and counts up per model call after it.
         workspaces = payload.get("workspacePaths")
         cwd = _first_str(payload, "cwd") or (
             workspaces[0] if isinstance(workspaces, list) and workspaces and isinstance(workspaces[0], str) else None
