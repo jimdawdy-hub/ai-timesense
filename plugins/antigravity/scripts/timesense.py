@@ -366,11 +366,12 @@ def handle_hook(agent: str, event: str | None = None) -> int:
             print(json.dumps({"context": msg} if msg else {}))
         elif not msg:
             pass
-        elif event == "tool":
-            # Claude Code and Codex read PostToolUse context only from this JSON shape.
-            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": msg}}))
+        elif agent == "codex" or event == "tool":
+            # Codex treats a clock line starting with "[" as JSON.
+            hook_event = {"session_start": "SessionStart", "turn": "UserPromptSubmit", "tool": "PostToolUse"}[event]
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": hook_event, "additionalContext": msg}}))
         else:
-            print(msg)  # Claude Code and Codex inject plain stdout on SessionStart and UserPromptSubmit.
+            print(msg)
     except Exception:
         if agent in ("antigravity", "hermes"):
             print("{}")
