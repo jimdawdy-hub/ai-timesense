@@ -269,8 +269,11 @@ class TestAdaptersAndInstaller(unittest.TestCase):
             ("codex", ROOT / "plugins" / "codex" / "scripts" / "timesense.py"),
         ):
             out = self._run_hook(script, agent, "session_start", {"session_id": f"{agent}1", "cwd": "/tmp"})
-            self.assertTrue(out.startswith("[timesense:"))
             out2 = self._run_hook(script, agent, "turn", {"session_id": f"{agent}1", "cwd": "/tmp"})
+            if agent == "codex":
+                out = json.loads(out)["hookSpecificOutput"]["additionalContext"]
+                out2 = json.loads(out2)["hookSpecificOutput"]["additionalContext"]
+            self.assertTrue(out.startswith("[timesense:"))
             self.assertTrue(out2.startswith("[timesense:"))
             self.assertNotIn("new session", out2)
             self.assertEqual(self._run_hook(script, agent, "tool", {"session_id": f"{agent}1", "cwd": "/tmp"}), "")
