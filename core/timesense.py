@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 """ai-timesense: a background clock for AI agents.
 
-Every user turn gets one line with the current day, date, time and part of the
-day. When an hour or more has passed since the last message in the session, or
-the calendar day has changed, the line also says how long it has been and when
-that message was, so "let's pick this up tomorrow" resolves on its own.
+Every user turn gets the local weekday, date, time and zone. The clock adds
+the elapsed time after an hour or a change of day. New sessions and new days
+also show the date the agent first used this clock.
 
 During long work inside one turn, a fresh line follows a tool call whenever ten
-minutes have passed since the last one. New sessions and new days also give the
-agent's age: the time since its time sense first started, kept for good.
+minutes have passed since the last one.
 
 Zero third-party dependencies (Python 3.9+ standard library only).
 
@@ -30,22 +28,10 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.3.0"
+VERSION = "0.0.2"
 GAP_SECONDS = 60 * 60  # Mention the gap from an hour up, or whenever the day changed.
 WORK_STAMP_SECONDS = 10 * 60  # Inside one turn, restamp after tool calls at most this often.
 FORGET_DAYS = 30  # Session files idle this long are deleted at the next session start.
-PERIODS = (
-    (5, 12, "morning"),
-    (12, 17, "afternoon"),
-    (17, 22, "evening"),
-)
-
-
-def time_period(hour: int) -> str:
-    for start, end, name in PERIODS:
-        if start <= hour < end:
-            return name
-    return "night"
 
 
 def format_duration(seconds: float) -> str:
@@ -125,34 +111,12 @@ def _parse_iso(value: Any) -> dt.datetime | None:
 
 def stamp(now: dt.datetime) -> str:
     tz = now.tzname() or now.strftime("%z")
-    return f"{now:%a %Y-%m-%d %H:%M} {tz} ({time_period(now.hour)})"
+    return f"{now:%a %Y-%m-%d %H:%M} {tz}"
 
 
-def _since(prev_event: str) -> str:
-    return "the session started" if prev_event == "session_start" else "your last message"
-
-
-def _gap_note(prev: dt.datetime, prev_event: str, now: dt.datetime) -> str | None:
-    """How long since the last message, when it is an hour or more or another day."""
-    local_prev = prev.astimezone(now.tzinfo)
-    days = (now.date() - local_prev.date()).days
-    gap = (now - prev).total_seconds()
-    if days < 1 and gap < GAP_SECONDS:
-        return None
-    since = _since(prev_event)
-    when = f"{local_prev:%H:%M}, {time_period(local_prev.hour)}"
-    if days == 1:
-        return f"new day · {format_duration(gap)} since {since} (yesterday {local_prev:%a} {when})"
-    if days > 1:
-        return f"new day · {format_duration(gap)} since {since} ({local_prev:%a %b} {local_prev.day} {when})"
-    return f"{format_duration(gap)} since {since} ({when})"
-
-
-def _work_note(prev: dt.datetime, prev_event: str, now: dt.datetime) -> str:
-    """How long the agent has been working since the user last spoke."""
-    local_prev = prev.astimezone(now.tzinfo)
-    day = "" if local_prev.date() == now.date() else f"{local_prev:%a} "
-    return f"{format_duration((now - prev).total_seconds())} since {_since(prev_event)} ({day}{local_prev:%H:%M})"
+def _elapsed_note(seconds: float, last_event: str) -> str:
+    since = "the session started" if last_event == "session_start" else "last message"
+    return f"{format_duration(seconds)} since {since}"
 
 
 def _session_file(state_dir: Path, agent: str, session_id: str | None, cwd: str | None) -> Path:
@@ -232,9 +196,8 @@ def _read_birthday(path: Path) -> dt.datetime | None:
 def _birthday(path: Path, now: dt.datetime) -> dt.datetime | None:
     """The recorded birthday, recording now as the birthday if there is none yet.
 
-    An existing file is never rewritten here, even when it can't be read: losing a
-    birthday is worse than not showing an age. `birthday NAME --set` is the only way
-    to change one.
+    Preserve even unreadable birthday files for recovery. Only
+    `birthday NAME --set` replaces an existing file.
     """
     if not path.exists():
         try:
@@ -263,12 +226,6 @@ def _age_span(born_day: dt.date, today: dt.date) -> str | None:
     return f"{years}y {rest}d" if rest else f"{years}y"
 
 
-def format_age(born: dt.datetime, now: dt.datetime) -> str:
-    born_day = born.astimezone(now.tzinfo).date()
-    span = _age_span(born_day, now.date())
-    return f"age {span} (born {born_day:%a %Y-%m-%d})" if span else "born today"
-
-
 def evaluate(
     event: str = "turn",
     agent: str = "generic",
@@ -292,27 +249,30 @@ def evaluate(
         _forget_idle_sessions(path.parent, current)
 
     parts = [stamp(current)]
-    show_age = False
+    show_birthday = False
     if event == "tool":
         if stamped is not None and (current - stamped).total_seconds() < WORK_STAMP_SECONDS:
             return ""
         _write_session(path, last, last_event, current)
         if last is not None:
-            parts.append(_work_note(last, last_event, current))
+            parts.append(_elapsed_note((current - last).total_seconds(), last_event))
     else:
         _write_session(path, current, event, current)
         if last is None:
             parts.append("new session")
-            show_age = True
+            show_birthday = True
         else:
-            note = _gap_note(last, last_event, current)
-            if note:
-                parts.append(note)
-            show_age = last.astimezone(current.tzinfo).date() != current.date()
-    if show_age:
+            gap = (current - last).total_seconds()
+            days = (current.date() - last.astimezone(current.tzinfo).date()).days
+            show_birthday = days != 0
+            if days > 0:
+                parts.append("new day")
+            if days > 0 or gap >= GAP_SECONDS:
+                parts.append(_elapsed_note(gap, last_event))
+    if show_birthday:
         born = _birthday(_life_file(root, life_name(agent)), current)
         if born is not None:
-            parts.append(format_age(born, current))
+            parts.append(f"born {born.astimezone(current.tzinfo):%Y-%m-%d}")
     if tz_problem:
         parts.append(tz_problem)
     return "[timesense: " + " · ".join(parts) + "]"

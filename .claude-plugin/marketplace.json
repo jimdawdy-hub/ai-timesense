@@ -8,7 +8,7 @@
     {
       "name": "ai-timesense",
       "source": "./plugins/claude",
-      "description": "Stamps each turn with the date and time, notes the gap since your last message after an hour or a new day, and keeps the agent's age."
+      "description": "Stamps each turn with the date and time, notes the gap since your last message after an hour or a new day, and records the agent's birthday."
     }
   ]
 }

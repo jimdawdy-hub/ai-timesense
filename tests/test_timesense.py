@@ -48,39 +48,46 @@ class TestTimesenseCore(unittest.TestCase):
     def test_every_turn_is_stamped_and_short_gaps_add_nothing(self) -> None:
         self.assertEqual(
             self._say("session_start", _ts(2026, 12, 19, 21, 30)),
-            "[timesense: Sat 2026-12-19 21:30 CST (evening) · new session · born today]",
+            "[timesense: Sat 2026-12-19 21:30 CST · new session · born 2026-12-19]",
         )
-        self.assertEqual(self._say("turn", _ts(2026, 12, 19, 21, 31)), "[timesense: Sat 2026-12-19 21:31 CST (evening)]")
-        # 54 minutes and a change of period, but under an hour on the same day: no gap note.
-        self.assertEqual(self._say("turn", _ts(2026, 12, 19, 22, 25)), "[timesense: Sat 2026-12-19 22:25 CST (night)]")
+        self.assertEqual(self._say("turn", _ts(2026, 12, 19, 21, 31)), "[timesense: Sat 2026-12-19 21:31 CST]")
+        # 54 minutes on the same day is below the gap threshold.
+        self.assertEqual(self._say("turn", _ts(2026, 12, 19, 22, 25)), "[timesense: Sat 2026-12-19 22:25 CST]")
+
+    def test_exactly_one_hour_adds_elapsed_time(self) -> None:
+        self._say("turn", _ts(2026, 12, 19, 14, 10))
+        self.assertEqual(
+            self._say("turn", _ts(2026, 12, 19, 15, 10)),
+            "[timesense: Sat 2026-12-19 15:10 CST · 1h since last message]",
+        )
 
     def test_gap_of_an_hour_or_more_names_the_last_message(self) -> None:
         self._say("turn", _ts(2026, 12, 19, 14, 10))
         self.assertEqual(
             self._say("turn", _ts(2026, 12, 19, 16, 25)),
-            "[timesense: Sat 2026-12-19 16:25 CST (afternoon) · 2h15m since your last message (14:10, afternoon)]",
+            "[timesense: Sat 2026-12-19 16:25 CST · 2h15m since last message]",
         )
 
-    def test_overnight_says_new_day_and_yesterday(self) -> None:
+    def test_overnight_shows_new_day_and_elapsed_time(self) -> None:
         # The case the plugin exists for: "let's do that tomorrow" said last night.
         self._say("turn", _ts(2026, 12, 19, 23, 10))
         self.assertEqual(
             self._say("turn", _ts(2026, 12, 20, 8, 15)),
-            "[timesense: Sun 2026-12-20 08:15 CST (morning) · new day · "
-            "9h5m since your last message (yesterday Sat 23:10, night) · age 1d (born Sat 2026-12-19)]",
+            "[timesense: Sun 2026-12-20 08:15 CST · new day · "
+            "9h5m since last message · born 2026-12-19]",
         )
 
     def test_day_change_after_a_short_gap_still_says_new_day(self) -> None:
         self._say("turn", _ts(2026, 12, 19, 23, 50))
         self.assertIn(
-            "new day · 20m since your last message (yesterday Sat 23:50, night)",
+            "new day · 20m since last message",
             self._say("turn", _ts(2026, 12, 20, 0, 10)),
         )
 
     def test_multi_day_gap(self) -> None:
         self._say("turn", _ts(2026, 12, 20, 8, 50))
         self.assertIn(
-            "new day · 2d since your last message (Sun Dec 20 08:50, morning)",
+            "new day · 2d since last message",
             self._say("turn", _ts(2026, 12, 22, 8, 50)),
         )
 
@@ -90,13 +97,13 @@ class TestTimesenseCore(unittest.TestCase):
         self.assertIn("new day", self._say("session_start", _ts(2026, 12, 20, 8, 12)))
         self.assertEqual(
             self._say("turn", _ts(2026, 12, 20, 8, 12) + dt.timedelta(seconds=10)),
-            "[timesense: Sun 2026-12-20 08:12 CST (morning)]",
+            "[timesense: Sun 2026-12-20 08:12 CST]",
         )
 
     def test_delayed_first_message_is_measured_from_session_start(self) -> None:
         # WR-08 regression: no "last message" before the user has sent one.
         self._say("session_start", _ts(2026, 12, 19, 9, 0))
-        self.assertIn("2h since the session started (09:00, morning)", self._say("turn", _ts(2026, 12, 19, 11, 0)))
+        self.assertIn("2h since the session started", self._say("turn", _ts(2026, 12, 19, 11, 0)))
 
     def test_timezone_change_compares_local_calendar_days(self) -> None:
         # WR-03 regression: 23:30 CST is 21:30 PST the same day, 30 minutes before 22:00 PST.
@@ -104,18 +111,18 @@ class TestTimesenseCore(unittest.TestCase):
         self._say("turn", _ts(2026, 12, 19, 23, 30))
         self.assertEqual(
             self._say("turn", _ts(2026, 12, 19, 22, 0, tz=pst)),
-            "[timesense: Sat 2026-12-19 22:00 PST (night)]",
+            "[timesense: Sat 2026-12-19 22:00 PST]",
         )
 
     def test_parallel_sessions_keep_separate_clocks(self) -> None:
         # CR-04/WR-06 regression: one file per session, so parallel sessions can't clobber each other.
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
             outs = list(pool.map(lambda i: self._say("turn", _ts(2026, 12, 19, 14, 0), session=f"conc-{i}"), range(24)))
-        self.assertTrue(all(o.endswith("· new session · born today]") for o in outs))
+        self.assertTrue(all(o.endswith("· new session · born 2026-12-19]") for o in outs))
         self.assertEqual(len(list((self.state_dir / "sessions").glob("*.json"))), 24)
         self.assertEqual(
             self._say("turn", _ts(2026, 12, 19, 14, 5), session="conc-7"),
-            "[timesense: Sat 2026-12-19 14:05 CST (afternoon)]",
+            "[timesense: Sat 2026-12-19 14:05 CST]",
         )
 
     def test_corrupt_state_starts_a_new_session(self) -> None:
@@ -140,37 +147,53 @@ class TestTimesenseCore(unittest.TestCase):
         self.assertEqual(self._say("tool", _ts(2026, 12, 19, 10, 5)), "")
         self.assertEqual(
             self._say("tool", _ts(2026, 12, 19, 10, 11)),
-            "[timesense: Sat 2026-12-19 10:11 CST (morning) · 11m since your last message (10:00)]",
+            "[timesense: Sat 2026-12-19 10:11 CST · 11m since last message]",
         )
         self.assertEqual(self._say("tool", _ts(2026, 12, 19, 10, 15)), "", msg="at most one stamp per ten minutes")
-        self.assertIn("22m since your last message (10:00)", self._say("tool", _ts(2026, 12, 19, 10, 22)))
+        self.assertIn("22m since last message", self._say("tool", _ts(2026, 12, 19, 10, 22)))
         # Tool stamps don't count as messages: the next turn's gap still runs from 10:00.
-        self.assertIn("1h5m since your last message (10:00, morning)", self._say("turn", _ts(2026, 12, 19, 11, 5)))
+        self.assertIn("1h5m since last message", self._say("turn", _ts(2026, 12, 19, 11, 5)))
 
-    def test_long_work_past_midnight_names_the_day_it_started(self) -> None:
+    def test_long_work_past_midnight_reports_elapsed_time(self) -> None:
         self._say("turn", _ts(2026, 12, 19, 23, 55))
-        self.assertIn("20m since your last message (Sat 23:55)", self._say("tool", _ts(2026, 12, 20, 0, 15)))
+        self.assertEqual(
+            self._say("tool", _ts(2026, 12, 20, 0, 15)),
+            "[timesense: Sun 2026-12-20 00:15 CST · 20m since last message]",
+        )
 
-    def test_first_stamp_is_the_birthday_and_new_sessions_give_the_age(self) -> None:
-        self.assertIn("· born today]", self._say("session_start", _ts(2026, 12, 19, 21, 30)))
-        self.assertTrue(self._say("session_start", _ts(2026, 12, 23, 9, 0), session="s2").endswith(
-            "· new session · age 4d (born Sat 2026-12-19)]"))
-        self.assertIn("· age 1y (born Sat 2026-12-19)]", self._say("session_start", _ts(2027, 12, 19, 9, 0), session="s3"))
-        self.assertIn("· age 1y 34d (born Sat 2026-12-19)]", self._say("session_start", _ts(2028, 1, 22, 9, 0), session="s4"))
-        self.assertIn("· age 10y 1d (born Sat 2026-12-19)]", self._say("session_start", _ts(2036, 12, 20, 9, 0), session="s5"))
+    def test_compact_session_turn_and_next_day(self) -> None:
+        self._say("session_start", _ts(2026, 12, 19, 21, 30), session="first")
+        self.assertEqual(
+            self._say("session_start", _ts(2026, 12, 22, 23, 9)),
+            "[timesense: Tue 2026-12-22 23:09 CST · new session · born 2026-12-19]",
+        )
+        self.assertEqual(
+            self._say("turn", _ts(2026, 12, 22, 23, 12)),
+            "[timesense: Tue 2026-12-22 23:12 CST]",
+        )
+        self.assertEqual(
+            self._say("turn", _ts(2026, 12, 23, 8, 20)),
+            "[timesense: Wed 2026-12-23 08:20 CST · new day · 9h8m since last message · born 2026-12-19]",
+        )
 
-    def test_age_comes_with_a_new_day_not_every_turn(self) -> None:
+    def test_age_is_still_available_on_demand(self) -> None:
+        born = dt.date(2026, 12, 19)
+        self.assertEqual(timesense._age_span(born, dt.date(2027, 12, 19)), "1y")
+        self.assertEqual(timesense._age_span(born, dt.date(2028, 1, 22)), "1y 34d")
+        self.assertEqual(timesense._age_span(born, dt.date(2036, 12, 20)), "10y 1d")
+
+    def test_birthday_comes_with_a_new_day_not_every_turn(self) -> None:
         self._say("session_start", _ts(2026, 12, 19, 21, 30))
-        self.assertNotIn("· age", self._say("turn", _ts(2026, 12, 19, 23, 0)))
-        self.assertNotIn("· age", self._say("tool", _ts(2026, 12, 19, 23, 30)))
-        self.assertIn("age 1d (born Sat 2026-12-19)", self._say("turn", _ts(2026, 12, 20, 0, 5)))
+        self.assertNotIn("· born", self._say("turn", _ts(2026, 12, 19, 23, 0)))
+        self.assertNotIn("· born", self._say("tool", _ts(2026, 12, 19, 23, 30)))
+        self.assertIn("born 2026-12-19", self._say("turn", _ts(2026, 12, 20, 0, 5)))
 
     def test_birthday_outlives_idle_session_cleanup(self) -> None:
         self._say("session_start", _ts(2026, 12, 19, 21, 30))
         life = timesense._life_file(self.state_dir, "claude")
         ancient = _ts(2016, 1, 1, 0, 0).timestamp()
         os.utime(life, (ancient, ancient))
-        self.assertIn("age 3y", self._say("session_start", _ts(2030, 1, 1, 9, 0), session="later"))
+        self.assertIn("born 2026-12-19", self._say("session_start", _ts(2030, 1, 1, 9, 0), session="later"))
         self.assertTrue(life.exists())
 
     def test_unreadable_birthday_is_never_overwritten(self) -> None:
@@ -185,10 +208,10 @@ class TestTimesenseCore(unittest.TestCase):
         self._say("session_start", _ts(2026, 12, 19, 9, 0))
         later = _ts(2026, 12, 25, 9, 0)
         codex = timesense.evaluate("session_start", agent="codex", session_id="c1", now=later, state_dir=self.state_dir)
-        self.assertIn("born today", codex)
+        self.assertIn("born 2026-12-25", codex)
         with mock.patch.dict(os.environ, {"AI_TIMESENSE_NAME": "herbie"}):
-            self.assertIn("born today", timesense.evaluate("session_start", agent="hermes", session_id="h1", now=later, state_dir=self.state_dir))
-        self.assertIn("age 6d", self._say("session_start", later, session="s2"))
+            self.assertIn("born 2026-12-25", timesense.evaluate("session_start", agent="hermes", session_id="h1", now=later, state_dir=self.state_dir))
+        self.assertIn("born 2026-12-19", self._say("session_start", later, session="s2"))
 
     def test_birthday_command_sets_and_shows_the_birthday(self) -> None:
         shown, errors = io.StringIO(), io.StringIO()
@@ -197,16 +220,20 @@ class TestTimesenseCore(unittest.TestCase):
             self.assertEqual(timesense.main(["birthday", "claude", "--set", "2025-06-01T12:00-06:00"]), 0)
             self.assertEqual(timesense.main(["birthday", "claude", "--set", "June 1st"]), 2)
         self.assertIn("claude: born Sun 2025-06-01", shown.getvalue())
+        self.assertIn(", age ", shown.getvalue())
         self.assertIn("not a date", errors.getvalue())
-        self.assertIn("age 1y 201d (born Sun 2025-06-01)", self._say("session_start", _ts(2026, 12, 19, 21, 30)))
+        self.assertIn("born 2025-06-01", self._say("session_start", _ts(2026, 12, 19, 21, 30)))
 
     def test_user_time_zone_setting(self) -> None:
         utc_evening = _ts(2026, 12, 20, 2, 0, tz=UTC)
         with mock.patch.dict(os.environ, {"AI_TIMESENSE_TZ": "America/Chicago"}):
-            self.assertTrue(self._say("turn", utc_evening).startswith("[timesense: Sat 2026-12-19 20:00 CST (evening)"))
+            self.assertEqual(
+                self._say("turn", utc_evening),
+                "[timesense: Sat 2026-12-19 20:00 CST · new session · born 2026-12-19]",
+            )
         with mock.patch.dict(os.environ, {"AI_TIMESENSE_TZ": "Mars/Olympus_Mons"}):
             out = self._say("turn", utc_evening, session="s2")
-        self.assertTrue(out.startswith("[timesense: Sun 2026-12-20 02:00 UTC (night)"))
+        self.assertTrue(out.startswith("[timesense: Sun 2026-12-20 02:00 UTC · new session · born 2026-12-20"))
         self.assertIn("unknown AI_TIMESENSE_TZ 'Mars/Olympus_Mons'", out)
 
     def test_idle_sessions_are_forgotten_when_a_new_session_starts_without_session_start(self) -> None:
@@ -220,23 +247,10 @@ class TestTimesenseCore(unittest.TestCase):
         self.assertFalse(old.exists())
 
     def test_plugin_data_does_not_override_writable_default_state_dir(self) -> None:
-        # CR-07 regression
-        old_explicit = os.environ.pop("AI_TIMESENSE_STATE_DIR", None)
-        old_xdg = os.environ.pop("XDG_STATE_HOME", None)
-        old_pd = os.environ.get("PLUGIN_DATA")
-        os.environ["PLUGIN_DATA"] = str(self.state_dir / "plugin-data")
-        try:
-            resolved = timesense.default_state_dir()
-            self.assertEqual(resolved, Path.home() / ".local" / "state" / "ai-timesense")
-        finally:
-            if old_explicit is not None:
-                os.environ["AI_TIMESENSE_STATE_DIR"] = old_explicit
-            if old_xdg is not None:
-                os.environ["XDG_STATE_HOME"] = old_xdg
-            if old_pd is None:
-                os.environ.pop("PLUGIN_DATA", None)
-            else:
-                os.environ["PLUGIN_DATA"] = old_pd
+        # CR-07 requires a writable home even when the runner's real home is read-only.
+        env = {"HOME": str(self.state_dir), "PLUGIN_DATA": str(self.state_dir / "plugin-data")}
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(timesense.default_state_dir(), self.state_dir / ".local" / "state" / "ai-timesense")
 
 
 class TestAdaptersAndInstaller(unittest.TestCase):
@@ -280,7 +294,7 @@ class TestAdaptersAndInstaller(unittest.TestCase):
             self._seed_turn(agent, f"{agent}2", minutes_ago=15)
             late = json.loads(self._run_hook(script, agent, "tool", {"session_id": f"{agent}2", "cwd": "/tmp/sub"}))
             self.assertEqual(late["hookSpecificOutput"]["hookEventName"], "PostToolUse")
-            self.assertIn("15m since your last message", late["hookSpecificOutput"]["additionalContext"])
+            self.assertIn("15m since last message", late["hookSpecificOutput"]["additionalContext"])
 
     def test_antigravity_invocation_gating_and_schema(self) -> None:
         script = ROOT / "plugins" / "antigravity" / "scripts" / "timesense.py"
@@ -298,7 +312,7 @@ class TestAdaptersAndInstaller(unittest.TestCase):
         self.assertEqual(json.loads(out_skip), {})
         self._seed_turn("antigravity", "ag2", minutes_ago=15)
         late = json.loads(self._run_hook(script, "antigravity", "turn", {"conversationId": "ag2", "invocationNum": 3}))
-        self.assertIn("15m since your last message", late["injectSteps"][0]["systemMessage"]["systemMessage"])
+        self.assertIn("15m since last message", late["injectSteps"][0]["systemMessage"]["systemMessage"])
 
     def test_hermes_real_package_loader_and_adaptive_mode(self) -> None:
         # WR-11 + CR-03 regression: load plugin the exact way Hermes plugins_loader.py does.

@@ -4,30 +4,29 @@ A lightweight background clock for AI agents — packaged as standalone plugins 
 
 Zero third-party dependencies (Python 3.9+ standard library only). One core (`core/timesense.py`), four thin adapters.
 
+[Changelog](CHANGELOG.md)
+
 ## What the agent sees
 
-One line at the start of every turn:
+Each turn starts with the local weekday, date, time and time zone. For example, an agent that first ran on December 19 starts a new conversation on Tuesday night and continues Wednesday morning.
 
 ```text
-[timesense: Sat 2026-12-19 21:30 CST (evening) · new session · born today]
-[timesense: Sat 2026-12-19 21:56 CST (evening)]
-[timesense: Sat 2026-12-19 23:10 CST (night) · 1h14m since your last message (21:56, evening)]
-[timesense: Sun 2026-12-20 08:15 CST (morning) · new day · 9h5m since your last message (yesterday Sat 23:10, night) · age 1d (born Sat 2026-12-19)]
+[timesense: Tue 2026-12-22 23:09 CST · new session · born 2026-12-19]
+[timesense: Tue 2026-12-22 23:12 CST]
+[timesense: Wed 2026-12-23 08:20 CST · new day · 9h8m since last message · born 2026-12-19]
 ```
 
-During long work inside one turn, a fresh line follows a tool call once ten minutes have passed since the last line (Claude Code, Codex and Antigravity):
+Each message keeps its own timestamp. After an hour or a change of day, the next turn also shows elapsed time. This helps the agent interpret “let’s pick this up tomorrow” even if a conversation summary omitted the previous timestamp.
+
+During a long task, Claude Code, Codex and Antigravity add a fresh timestamp after a tool call once ten minutes have passed since the last stamp. The elapsed time still runs from the user’s message.
 
 ```text
-[timesense: Sun 2026-12-20 08:52 CST (morning) · 37m since your last message (08:15)]
+[timesense: Wed 2026-12-23 08:57 CST · 37m since last message]
 ```
 
-Each turn keeps its own stamp in the conversation history, so when you say "let's pick this up tomorrow" and come back the next morning, the agent sees both moments. The gap note appears only after an hour or more, or when the day has changed, so it also survives context compaction, which can drop the earlier stamps.
+### The agent's birthday
 
-A line costs about 15 to 30 tokens.
-
-### The agent's age
-
-The first stamp an agent ever gets is its birthday. New sessions and new days show its age, so years from now it still knows how long it has been running. The birthday is when its time sense started, not when its model was trained or released, and it carries across model upgrades.
+The first time an agent receives a stamp, ai-timesense records its birthday. New sessions and new days include that date. The birthday persists across model upgrades. Use the `birthday` command to see the exact timestamp and calculated age.
 
 Each agent name has one birthday per machine: `claude`, `codex`, `hermes` or `antigravity`, unless `AI_TIMESENSE_NAME` gives the agent its own name. Set it when several agents of one kind share a machine, such as two Hermes profiles.
 
