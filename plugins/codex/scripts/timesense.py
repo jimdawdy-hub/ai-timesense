@@ -30,7 +30,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.0.2"
+VERSION = "0.4.0"
 GAP_SECONDS = 60 * 60  # Mention the gap from an hour up, or whenever the day changed.
 WORK_STAMP_SECONDS = 10 * 60  # Inside one turn, restamp after tool calls at most this often.
 FORGET_DAYS = 30  # Session files idle this long are deleted at the next session start.
